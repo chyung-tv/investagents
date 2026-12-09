@@ -12,7 +12,7 @@
     "db:migrate": "drizzle-kit migrate"
   },
   "dependencies": {
-    "@neondatabase/auth": "^0.5.0-beta",
+    "@neondatabase/auth": "0.7.0-beta",
     "@sentry/nextjs": "^10.78.0",
     "dotenv": "^17.4.2",
     "drizzle-orm": "^0.45.2",
