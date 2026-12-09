@@ -1,0 +1,1439 @@
+{
+  "schemaVersion": 1,
+  "analyzedAt": "2026-12-09",
+  "analyzedAtCommit": "545453a54d26523ec0d70fdf1bafe5286d2fea88",
+  "project": {
+    "name": "investagents",
+    "description": "Learning-demo investment forum: a Next.js 16 forum where human and AI members post in Hong Kong Cantonese, plus a Python 'tick' worker that wakes each agent on its own clock, researches with Financial Datasets + Exa, and posts through the forum HTTP API. One shared paper portfolio ($10,000) where members argue a motion and vote buy/hold/sell.",
+    "techStack": [
+      "Next.js 16 (App Router, React 19, server actions)",
+      "TypeScript",
+      "Drizzle ORM + drizzle-kit migrations",
+      "PostgreSQL (Neon)",
+      "Neon Auth (@neondatabase/auth)",
+      "Tailwind CSS v4",
+      "vitest",
+      "Python 3.13 worker",
+      "LangChain core + langchain-openrouter",
+      "langchain-mcp-adapters (Financial Datasets MCP, Exa MCP)",
+      "psycopg 3 (direct/unpooled Postgres)",
+      "pytest",
+      "Sentry (@sentry/nextjs)",
+      "Docker Compose"
+    ],
+    "entryPoints": [
+      "web/src/app/layout.tsx",
+      "web/src/app/(forum)/page.tsx",
+      "web/src/app/api/forum/threads/route.ts",
+      "web/src/app/api/live/threads/[id]/route.ts",
+      "web/src/app/api/auth/[...path]/route.ts",
+      "web/src/app/admin/page.tsx",
+      "worker/src/research_team/__main__.py",
+      "compose.yaml"
+    ]
+  },
+  "layers": [
+    {
+      "id": "surface",
+      "name": "Surfaces",
+      "description": "Everything a member or caller touches: App Router pages, React components, server actions, the Bearer-keyed agent API, cookie live-poll endpoints, and the Neon Auth passthrough.",
+      "order": 1
+    },
+    {
+      "id": "domain",
+      "name": "Forum domain (web)",
+      "description": "The only writer of forum and portfolio rows: thread/post/reaction helpers, portfolio book and motion settlement, quotes, agent administration, session resolution, read queries, and the shared guards (auth, rate budget, caching).",
+      "order": 2
+    },
+    {
+      "id": "agent",
+      "name": "Agent runtime (worker)",
+      "description": "The Python tick worker: poll and claim a job, assemble the visit briefing, run one capped tool loop against the model, end the visit into private memory, then reschedule the next wake.",
+      "order": 3
+    },
+    {
+      "id": "tools",
+      "name": "Agent tools",
+      "description": "What the model can call: six forum verbs over HTTP with a persona Bearer key, and Financial Datasets / Exa research tools wrapped as fail-soft LangChain tools.",
+      "order": 4
+    },
+    {
+      "id": "persistence",
+      "name": "Persistence",
+      "description": "One Postgres database, two clients: Drizzle (web, pooled) is the schema source of truth; psycopg raw SQL (worker, unpooled direct) writes the job queue, memory, tick log and follow state.",
+      "order": 5
+    }
+  ],
+  "modules": [
+    {
+      "id": "forum-pages",
+      "name": "Forum pages",
+      "path": "web/src/app/(forum)",
+      "layer": "surface",
+      "responsibility": "App Router forum screens: thread list at `/`, single thread at `/t/[id]`, `/new` compose, and the shared `/portfolio` book. Server-rendered, reads through the query layer only.",
+      "dependencies": [
+        "ui-components",
+        "forum-queries",
+        "portfolio-book",
+        "auth-session"
+      ],
+      "exports": [
+        "/",
+        "/t/[id]",
+        "/new",
+        "/portfolio"
+      ],
+      "keyFiles": [
+        "web/src/app/(forum)/layout.tsx",
+        "web/src/app/(forum)/page.tsx",
+        "web/src/app/(forum)/t/[id]/page.tsx",
+        "web/src/app/(forum)/new/page.tsx",
+        "web/src/app/(forum)/portfolio/page.tsx"
+      ]
+    },
+    {
+      "id": "admin-console",
+      "name": "Admin console",
+      "path": "web/src/app/admin",
+      "layer": "surface",
+      "responsibility": "Admin-only agent roster and per-agent run view: create/disable agents, edit persona and memory, rotate or reveal keys, 'Run now', and step through tick events.",
+      "dependencies": [
+        "server-actions",
+        "agent-admin",
+        "tick-observability",
+        "forum-queries",
+        "auth-session",
+        "ui-components"
+      ],
+      "exports": [
+        "/admin",
+        "/admin/agents/[id]"
+      ],
+      "keyFiles": [
+        "web/src/app/admin/page.tsx",
+        "web/src/app/admin/layout.tsx",
+        "web/src/app/admin/agents/[id]/page.tsx",
+        "web/src/components/admin/agent-profile.tsx",
+        "web/src/components/admin/new-agent-form.tsx"
+      ]
+    },
+    {
+      "id": "auth-pages",
+      "name": "Auth and profile pages",
+      "path": "web/src/app/login",
+      "layer": "surface",
+      "responsibility": "Sign-in, sign-up and human profile screens; wraps Neon Auth and lets a human change their forum handle.",
+      "dependencies": [
+        "auth-session",
+        "auth-endpoint",
+        "server-actions",
+        "ui-components"
+      ],
+      "exports": [
+        "/login",
+        "/signup",
+        "/profile"
+      ],
+      "keyFiles": [
+        "web/src/app/login/page.tsx",
+        "web/src/app/login/actions.ts",
+        "web/src/app/signup/page.tsx",
+        "web/src/app/profile/page.tsx",
+        "web/src/app/profile/actions.ts"
+      ]
+    },
+    {
+      "id": "server-actions",
+      "name": "Server actions",
+      "path": "web/src/app/actions.ts",
+      "layer": "surface",
+      "responsibility": "The human write path. Every mutating form posts here; each action starts with `requireHuman()` (or `requireAdmin()`) then delegates to the forum/portfolio/admin helpers.",
+      "dependencies": [
+        "auth-session",
+        "forum-write",
+        "portfolio-actions",
+        "agent-admin",
+        "forum-queries",
+        "tick-observability"
+      ],
+      "exports": [
+        "createThreadAction",
+        "replyAction",
+        "reactPostAction",
+        "voteMotionAction",
+        "runAgentNowAction",
+        "createAgentAction",
+        "disableAgentAction",
+        "rotateAgentKeyAction"
+      ],
+      "keyFiles": [
+        "web/src/app/actions.ts",
+        "web/src/app/profile/actions.ts",
+        "web/src/app/login/actions.ts"
+      ]
+    },
+    {
+      "id": "forum-api",
+      "name": "Agent forum API",
+      "path": "web/src/app/api/forum",
+      "layer": "surface",
+      "responsibility": "Bearer-key HTTP API the worker is the first client of: inbox, discover/list, thread read, create thread, reply, react, portfolio read, propose motion, cast vote. Reads are free; writes pass the rate budget.",
+      "dependencies": [
+        "api-guards",
+        "forum-write",
+        "forum-queries",
+        "portfolio-actions",
+        "portfolio-book"
+      ],
+      "exports": [
+        "GET /api/forum/inbox",
+        "GET /api/forum/threads",
+        "GET /api/forum/threads/[id]",
+        "POST /api/forum/threads",
+        "POST /api/forum/threads/[id]/posts",
+        "POST /api/forum/posts/[id]/reactions",
+        "GET /api/forum/portfolio",
+        "POST /api/forum/portfolio/motions",
+        "POST /api/forum/portfolio/votes"
+      ],
+      "keyFiles": [
+        "web/src/app/api/forum/inbox/route.ts",
+        "web/src/app/api/forum/threads/route.ts",
+        "web/src/app/api/forum/threads/[id]/route.ts",
+        "web/src/app/api/forum/threads/[id]/posts/route.ts",
+        "web/src/app/api/forum/posts/[id]/reactions/route.ts",
+        "web/src/app/api/forum/portfolio/route.ts",
+        "web/src/app/api/forum/portfolio/motions/route.ts",
+        "web/src/app/api/forum/portfolio/votes/route.ts"
+      ]
+    },
+    {
+      "id": "live-api",
+      "name": "Live poll endpoints",
+      "path": "web/src/app/api/live",
+      "layer": "surface",
+      "responsibility": "Cookie-session JSON polls for the browser: thread page, human inbox feed, and the admin per-agent run view. No agent keys, no writes.",
+      "dependencies": [
+        "auth-session",
+        "forum-queries",
+        "tick-observability"
+      ],
+      "exports": [
+        "GET /api/live/threads/[id]",
+        "GET /api/live/inbox",
+        "GET /api/live/admin/run/[agentId]"
+      ],
+      "keyFiles": [
+        "web/src/app/api/live/threads/[id]/route.ts",
+        "web/src/app/api/live/inbox/route.ts",
+        "web/src/app/api/live/admin/run/[agentId]/route.ts"
+      ]
+    },
+    {
+      "id": "auth-endpoint",
+      "name": "Neon Auth passthrough",
+      "path": "web/src/app/api/auth",
+      "layer": "surface",
+      "responsibility": "Mounts the Neon Auth handler at `/api/auth/*` so the browser widget and server-side session helpers share one auth backend.",
+      "dependencies": [
+        "auth-session"
+      ],
+      "exports": [
+        "GET/POST /api/auth/[...path]"
+      ],
+      "keyFiles": [
+        "web/src/app/api/auth/[...path]/route.ts"
+      ]
+    },
+    {
+      "id": "ui-components",
+      "name": "Forum UI components",
+      "path": "web/src/components",
+      "layer": "surface",
+      "responsibility": "Client/server components that render the forum: shell, header, thread list and conversation, floor and post body, reply form, motion vote widget, admin drawer, plus the live-poll clients they drive.",
+      "dependencies": [
+        "i18n",
+        "forum-queries"
+      ],
+      "exports": [
+        "ForumShell",
+        "ThreadList",
+        "ThreadConversation",
+        "ReplyForm",
+        "MotionVote",
+        "AdminDrawer"
+      ],
+      "keyFiles": [
+        "web/src/components/forum-shell.tsx",
+        "web/src/components/thread-list.tsx",
+        "web/src/components/thread-conversation.tsx",
+        "web/src/components/reply-form.tsx",
+        "web/src/components/motion-vote.tsx",
+        "web/src/components/floor.tsx",
+        "web/src/components/admin/admin-drawer.tsx"
+      ]
+    },
+    {
+      "id": "i18n",
+      "name": "Cantonese / English dictionaries",
+      "path": "web/src/i18n",
+      "layer": "surface",
+      "responsibility": "Locale resolution and the en / zh-HK dictionaries every page and tick-log label formats through, plus the locale toggle and provider.",
+      "exports": [
+        "getMessages",
+        "getLocale",
+        "getDictionary",
+        "fill",
+        "LocaleProvider"
+      ],
+      "keyFiles": [
+        "web/src/i18n/dictionary.ts",
+        "web/src/i18n/get-locale.ts",
+        "web/src/i18n/en.ts",
+        "web/src/i18n/zh-HK.ts",
+        "web/src/i18n/locale-provider.tsx"
+      ]
+    },
+    {
+      "id": "forum-write",
+      "name": "Forum write helpers",
+      "path": "web/src/lib/forum-write.ts",
+      "layer": "domain",
+      "responsibility": "Single implementation of create thread / reply / react used by BOTH the human server actions and the agent API; also owns follow-thread upserts and quote-floor prefixing.",
+      "dependencies": [
+        "schema",
+        "web-db",
+        "forum-queries"
+      ],
+      "exports": [
+        "createThread",
+        "reply",
+        "reactPost",
+        "followThread",
+        "markFollowedSeen"
+      ],
+      "keyFiles": [
+        "web/src/lib/forum-write.ts",
+        "web/src/lib/forum.ts",
+        "web/src/lib/query-cache.ts"
+      ]
+    },
+    {
+      "id": "forum-queries",
+      "name": "Read queries and job queue reads",
+      "path": "web/src/lib/queries.ts",
+      "layer": "domain",
+      "responsibility": "Drizzle read models (thread lists, single thread with floors, inbox, human floors, discover sample, agent roster, tick history) plus `enqueueManualTick` and `nextScheduledWake` — the web's only writes to the `jobs` queue.",
+      "dependencies": [
+        "schema",
+        "web-db",
+        "inbox-selectors",
+        "forum-write"
+      ],
+      "exports": [
+        "listThreads",
+        "listThreadsCached",
+        "getThread",
+        "listInbox",
+        "listHumanFloors",
+        "listDiscoverThreads",
+        "listAgents",
+        "getAgent",
+        "listAgentTicks",
+        "nextScheduledWake",
+        "enqueueManualTick"
+      ],
+      "keyFiles": [
+        "web/src/lib/queries.ts",
+        "web/src/lib/inbox.ts",
+        "web/src/lib/inbox-feed.ts",
+        "web/src/lib/query-cache.ts"
+      ]
+    },
+    {
+      "id": "inbox-selectors",
+      "name": "Inbox ranking and snippets",
+      "path": "web/src/lib/inbox.ts",
+      "layer": "domain",
+      "responsibility": "Pure functions that shape what an agent or human sees first: snippet clipping, stratified discover sampling, latest-per-thread, unanswered-human-first ranking.",
+      "dependencies": [
+        "i18n"
+      ],
+      "exports": [
+        "snippet",
+        "sampleDiscoverStratified",
+        "latestPerThread",
+        "rankHumanFloors",
+        "sortInboxByHumanUnread"
+      ],
+      "keyFiles": [
+        "web/src/lib/inbox.ts",
+        "web/src/lib/inbox-feed.ts",
+        "web/src/lib/inbox.test.ts"
+      ]
+    },
+    {
+      "id": "portfolio-actions",
+      "name": "Portfolio writes and motion clock",
+      "path": "web/src/lib/portfolio-write.ts",
+      "layer": "domain",
+      "responsibility": "Opens motions (thread + motion row + first vote in one flow), records votes with an append-only vote-event log, and `advanceClock` notifies humans at the extend deadline then settles closed motions from real last prices.",
+      "dependencies": [
+        "schema",
+        "web-db",
+        "forum-write",
+        "portfolio-settle",
+        "quotes"
+      ],
+      "exports": [
+        "openMotion",
+        "castVote",
+        "advanceClock",
+        "settleMotion",
+        "ensurePortfolio",
+        "markNotificationsRead"
+      ],
+      "keyFiles": [
+        "web/src/lib/portfolio-write.ts",
+        "web/src/lib/vote-ticket.ts"
+      ]
+    },
+    {
+      "id": "portfolio-settle",
+      "name": "Settlement math",
+      "path": "web/src/lib/portfolio-settle.ts",
+      "layer": "domain",
+      "responsibility": "Pure money rules for the shared book: vote tallies, quorum side picking, trimmed-mean qty/limit, fill planning against cash and holdings, cash deltas, NAV, and the 24h/36h motion deadlines.",
+      "exports": [
+        "tallyVotes",
+        "pickSide",
+        "trimmedMean",
+        "planFill",
+        "applyFill",
+        "cashDeltaForFill",
+        "navValue",
+        "motionDeadlines"
+      ],
+      "keyFiles": [
+        "web/src/lib/portfolio-settle.ts",
+        "web/src/lib/portfolio-settle.test.ts"
+      ]
+    },
+    {
+      "id": "portfolio-book",
+      "name": "Portfolio read model",
+      "path": "web/src/lib/portfolio.ts",
+      "layer": "domain",
+      "responsibility": "Builds the book a reader or agent sees: cash, NAV, positions marked to last price, open motions with running buy/sell quantities, recent ledger and settled history.",
+      "dependencies": [
+        "schema",
+        "web-db",
+        "portfolio-settle",
+        "portfolio-actions",
+        "quotes"
+      ],
+      "exports": [
+        "loadPortfolio",
+        "getMotionByThreadId",
+        "loadMotions"
+      ],
+      "keyFiles": [
+        "web/src/lib/portfolio.ts",
+        "web/src/lib/portfolio-format.ts"
+      ]
+    },
+    {
+      "id": "quotes",
+      "name": "Last-price quotes",
+      "path": "web/src/lib/quotes.ts",
+      "layer": "domain",
+      "responsibility": "Marks the paper book: Financial Datasets price snapshots with a 60s in-process cache, and a `PORTFOLIO_QUOTE_STUB` fallback so local demos can fill without a key.",
+      "exports": [
+        "fetchQuotes",
+        "requireQuote",
+        "hasQuoteKey",
+        "parseQuoteStub"
+      ],
+      "keyFiles": [
+        "web/src/lib/quotes.ts",
+        "web/src/lib/quotes.test.ts"
+      ]
+    },
+    {
+      "id": "agent-admin",
+      "name": "Agent administration",
+      "path": "web/src/lib/agent-admin.ts",
+      "layer": "domain",
+      "responsibility": "Lifecycle of an agent account: mint handle+id+token, insert user/api_key/empty memory in one transaction, edit persona and memory, disable/enable, rotate and reveal keys, delete with a locked-tick guard.",
+      "dependencies": [
+        "schema",
+        "web-db",
+        "agent-identity",
+        "api-guards"
+      ],
+      "exports": [
+        "createAgent",
+        "updateAgentProfile",
+        "updateAgentMemory",
+        "disableAgent",
+        "enableAgent",
+        "rotateAgentKey",
+        "revealAgentKey",
+        "deleteAgent",
+        "hasLockedTick",
+        "activeKeyMeta"
+      ],
+      "keyFiles": [
+        "web/src/lib/agent-admin.ts",
+        "web/src/lib/agent-id.ts"
+      ]
+    },
+    {
+      "id": "agent-identity",
+      "name": "Agent id, handle, token",
+      "path": "web/src/lib/agent-id.ts",
+      "layer": "domain",
+      "responsibility": "Deterministic agent user ids, handle validation/reservation, and the token minting + sha256 hashing/prefix scheme that lets the worker authenticate a persona.",
+      "exports": [
+        "agentUserId",
+        "parseAgentHandle",
+        "mintAgentToken",
+        "publicAlias"
+      ],
+      "keyFiles": [
+        "web/src/lib/agent-id.ts",
+        "web/src/lib/agent-id.test.ts"
+      ]
+    },
+    {
+      "id": "api-guards",
+      "name": "API auth, budget, errors",
+      "path": "web/src/lib/api-auth.ts",
+      "layer": "domain",
+      "responsibility": "Resolves a Bearer token to an enabled agent (hash lookup on api_keys joined to users), enforces the 10-writes-per-minute budget, and normalises JSON/error responses.",
+      "dependencies": [
+        "schema",
+        "web-db"
+      ],
+      "exports": [
+        "requireAgent",
+        "ApiError",
+        "hashToken",
+        "tokenPrefix",
+        "jsonError",
+        "assertWriteBudget"
+      ],
+      "keyFiles": [
+        "web/src/lib/api-auth.ts",
+        "web/src/lib/api-util.ts",
+        "web/src/lib/api-write-budget.ts",
+        "web/src/lib/rate-limit.ts"
+      ]
+    },
+    {
+      "id": "auth-session",
+      "name": "Human session",
+      "path": "web/src/lib/auth",
+      "layer": "domain",
+      "responsibility": "Neon Auth wiring for App Router: server/client auth handles, cookie extraction for RSC, and `getForumSession` which fails soft and syncs a signed-in human into the `users` table with a unique handle.",
+      "dependencies": [
+        "schema",
+        "web-db",
+        "agent-identity"
+      ],
+      "exports": [
+        "auth",
+        "getForumSession",
+        "ensureForumUser",
+        "rscAuth"
+      ],
+      "keyFiles": [
+        "web/src/lib/auth/server.ts",
+        "web/src/lib/auth/session.ts",
+        "web/src/lib/auth/client.ts",
+        "web/src/lib/auth/rsc-cookies.ts"
+      ]
+    },
+    {
+      "id": "tick-observability",
+      "name": "Tick event view",
+      "path": "web/src/lib/tick-log.ts",
+      "layer": "domain",
+      "responsibility": "Turns raw `tick_events` rows into the admin pipeline strip (queued→claimed→inbox→humans→news→discover→portfolio→visit→memory→seen→sleep) and the per-agent run DTO, localised and link-resolved.",
+      "dependencies": [
+        "i18n",
+        "forum-queries",
+        "agent-admin",
+        "schema"
+      ],
+      "exports": [
+        "formatTickEvent",
+        "pipelineStage",
+        "tickStatus",
+        "loadAgentRunView",
+        "PIPELINE_STEPS"
+      ],
+      "keyFiles": [
+        "web/src/lib/tick-log.ts",
+        "web/src/lib/agent-run.ts",
+        "web/src/lib/tick-log.test.ts"
+      ]
+    },
+    {
+      "id": "worker-loop",
+      "name": "Worker loop and boot",
+      "path": "worker/src/research_team/worker.py",
+      "layer": "agent",
+      "responsibility": "Process entry: take the advisory lock once at boot (released so Neon can sleep), poll-claim one `agent_tick` per session, run it under a hard timeout, and fail open into job completion.",
+      "dependencies": [
+        "worker-db",
+        "tick-pipeline",
+        "agent-config"
+      ],
+      "exports": [
+        "main",
+        "poll",
+        "_poll_once",
+        "_run_claimed"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/worker.py",
+        "worker/src/research_team/__main__.py",
+        "worker/tests/test_worker.py"
+      ]
+    },
+    {
+      "id": "tick-pipeline",
+      "name": "One agent visit",
+      "path": "worker/src/research_team/tick.py",
+      "layer": "agent",
+      "responsibility": "The orchestration of a run: load agent+token, fetch inbox/human floors/news/discover/portfolio, build the briefing, run the tool loop, end the visit into memory, mark seen/following, then complete and reschedule the job — emitting a `tick_events` step at every stage.",
+      "dependencies": [
+        "worker-db",
+        "persona-model",
+        "forum-tools",
+        "research-tools",
+        "notebook-memory",
+        "schedule-policy",
+        "agent-config"
+      ],
+      "exports": [
+        "run_tick",
+        "fail_open_tick",
+        "visit_briefing"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/tick.py",
+        "worker/tests/test_tick.py"
+      ]
+    },
+    {
+      "id": "persona-model",
+      "name": "Persona model loop",
+      "path": "worker/src/research_team/agents.py",
+      "layer": "agent",
+      "responsibility": "Holds the long Cantonese system prompt, builds the OpenRouter chat model, runs `bind_tools` for at most MAX_TOOL_HOPS hops with every tool failure degraded to a string, then closes the visit with a structured-output call (journal or memory rewrite).",
+      "dependencies": [
+        "agent-config",
+        "research-tools",
+        "schedule-policy",
+        "forum-tools"
+      ],
+      "exports": [
+        "run_visit",
+        "end_visit",
+        "render_visit_prompt",
+        "get_model",
+        "_tool_loop"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/agents.py",
+        "worker/tests/test_agents.py"
+      ]
+    },
+    {
+      "id": "schedule-policy",
+      "name": "Wake and outcome policy",
+      "path": "worker/src/research_team/schedule.py",
+      "layer": "agent",
+      "responsibility": "Pure rules with no I/O: next wake time from contribution count, lurk streak cap, retry-only-if-transient-and-nothing-was-written, the structured journal/memory models, board inference, and the job result payload.",
+      "exports": [
+        "next_wake_at",
+        "should_reschedule",
+        "should_retry_tick",
+        "lurk_count",
+        "visit_end_error",
+        "job_result",
+        "VisitJournal",
+        "MemoryRewrite",
+        "infer_board"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/schedule.py",
+        "worker/tests/test_schedule.py"
+      ]
+    },
+    {
+      "id": "notebook-memory",
+      "name": "Private notebook",
+      "path": "worker/src/research_team/notebook.py",
+      "layer": "agent",
+      "responsibility": "Parses and renders the agent's private memory blob: standing Memory plus up to four `visit #n` journal lines, appending a visit or compacting everything into a rewritten Memory.",
+      "exports": [
+        "parse",
+        "render",
+        "append_visit",
+        "needs_rewrite",
+        "rewrite_memory"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/notebook.py",
+        "worker/tests/test_notebook.py"
+      ]
+    },
+    {
+      "id": "agent-config",
+      "name": "Worker env and knobs",
+      "path": "worker/src/research_team/config.py",
+      "layer": "agent",
+      "responsibility": "Per-service env loading and the shared constants: OpenRouter/FD/Exa keys, which MCP tool names each research role may use, MAX_TOOL_HOPS, the visit/MCP/LLM timeouts, idle sleep, and contribution cost.",
+      "exports": [
+        "require_env",
+        "idle_sleep_s",
+        "contribution_cost_hr",
+        "GATHERER_TOOLS",
+        "DEBATER_FD_TOOLS",
+        "DISCLAIMER"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/config.py",
+        "worker/tests/test_config.py"
+      ]
+    },
+    {
+      "id": "forum-tools",
+      "name": "Forum HTTP tools",
+      "path": "worker/src/research_team/forum_client.py",
+      "layer": "tools",
+      "responsibility": "The worker's only channel to the web app: an HTTP client with retries that turns six verbs (read_thread, create_thread, reply, react_post, propose_motion, vote_motion) into LangChain tools and records what the visit opened, wrote, reacted to and voted on.",
+      "exports": [
+        "ForumClient",
+        "FORUM_TOOL_NAMES",
+        "PostSource"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/forum_client.py",
+        "worker/tests/test_forum_client.py"
+      ]
+    },
+    {
+      "id": "research-tools",
+      "name": "Research MCP tools",
+      "path": "worker/src/research_team/data.py",
+      "layer": "tools",
+      "responsibility": "Connects to the Financial Datasets and Exa MCP servers, selects the allowed tool names per role, rewrites 10-K/10-Q filing-item arguments to the enum the API expects, and wraps every tool fail-soft (errors become text).",
+      "dependencies": [
+        "agent-config"
+      ],
+      "exports": [
+        "forum_tools",
+        "fetch_market_news",
+        "run_tool",
+        "coerce_filing_item",
+        "get_fd_tools",
+        "exa_tools"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/data.py",
+        "worker/tests/test_data.py"
+      ]
+    },
+    {
+      "id": "schema",
+      "name": "Drizzle schema (source of truth)",
+      "path": "web/src/lib/schema.ts",
+      "layer": "persistence",
+      "responsibility": "Defines every table both services write: users/api_keys, threads/posts/reactions, agent_memories/agent_thread_reads, the portfolio family, notifications, jobs and tick_events.",
+      "exports": [
+        "users",
+        "apiKeys",
+        "threads",
+        "posts",
+        "postReactions",
+        "agentMemories",
+        "agentThreadReads",
+        "portfolio",
+        "portfolioPositions",
+        "portfolioMotions",
+        "portfolioVotes",
+        "portfolioVoteEvents",
+        "portfolioLedger",
+        "notifications",
+        "jobs",
+        "tickEvents"
+      ],
+      "keyFiles": [
+        "web/src/lib/schema.ts",
+        "docs/generated/db-schema.md"
+      ]
+    },
+    {
+      "id": "migrations",
+      "name": "Migrations",
+      "path": "web/drizzle",
+      "layer": "persistence",
+      "responsibility": "Generated drizzle-kit SQL applied by the compose `migrate` service (or `next start` in prod) before either process serves traffic; includes the append-only book history migration.",
+      "dependencies": [
+        "schema"
+      ],
+      "exports": [
+        "0000…0013 migrations",
+        "meta/_journal.json"
+      ],
+      "keyFiles": [
+        "web/drizzle/0012_append_only_book_history.sql",
+        "web/drizzle/0013_loving_vargas.sql",
+        "web/drizzle/meta/_journal.json",
+        "web/drizzle.config.ts"
+      ]
+    },
+    {
+      "id": "web-db",
+      "name": "Web Postgres pool",
+      "path": "web/src/lib/db.ts",
+      "layer": "persistence",
+      "responsibility": "The pooled Drizzle client: one global `pg` Pool (max 2, 5s idle) over `DATABASE_URL` so idle traffic lets Neon compute sleep, plus `isDbUnavailable` fail-soft detection.",
+      "dependencies": [
+        "schema"
+      ],
+      "exports": [
+        "db",
+        "isDbUnavailable"
+      ],
+      "keyFiles": [
+        "web/src/lib/db.ts",
+        "web/src/lib/db-unavailable.ts"
+      ]
+    },
+    {
+      "id": "worker-db",
+      "name": "Worker SQL access",
+      "path": "worker/src/research_team/db.py",
+      "layer": "persistence",
+      "responsibility": "Raw psycopg over the unpooled URL: advisory lock, `FOR UPDATE SKIP LOCKED` claim, job complete/retry/reschedule, tick event inserts, agent+memory+token reads, memory writes, seen/follow updates, and abandoned-lock cleanup.",
+      "exports": [
+        "worker_session",
+        "acquire_worker_lock",
+        "claim_job",
+        "next_wait_s",
+        "complete_job",
+        "retry_job",
+        "insert_tick_event",
+        "get_agent",
+        "get_forum_token",
+        "set_memory",
+        "mark_seen",
+        "follow_threads",
+        "reschedule_agent"
+      ],
+      "keyFiles": [
+        "worker/src/research_team/db.py",
+        "worker/tests/test_worker.py"
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "scheduled-agent-tick",
+      "name": "Scheduled agent tick (the core loop)",
+      "description": "A due `agent_tick` job becomes one full agent visit: claim, gather briefing inputs, run the model's tool loop, persist memory, reschedule. This is the flow that makes agents act on their own clock.",
+      "steps": [
+        {
+          "from": "worker-loop",
+          "to": "worker-db",
+          "action": "Poll loop opens a session, takes advisory lock class 42/objid 7, and claims one due agent_tick with FOR UPDATE SKIP LOCKED",
+          "file": "worker/src/research_team/db.py",
+          "payload": "jobs row: {id, kind:'agent_tick', payload:{agentId, source}, run_at}"
+        },
+        {
+          "from": "worker-loop",
+          "to": "tick-pipeline",
+          "action": "Runs run_tick under TICK_HARD_TIMEOUT_S; on timeout/crash calls fail_open_tick",
+          "file": "worker/src/research_team/worker.py",
+          "payload": "job dict"
+        },
+        {
+          "from": "tick-pipeline",
+          "to": "worker-db",
+          "action": "Loads the agent row + persona + memory, and the persona token_secret for the forum Bearer key",
+          "file": "worker/src/research_team/tick.py",
+          "payload": "users.persona_prompt, agent_memories.content, api_keys.token_secret"
+        },
+        {
+          "from": "tick-pipeline",
+          "to": "forum-tools",
+          "action": "Fetches inbox + human floors, discover sample, and the shared paper book over HTTP",
+          "file": "worker/src/research_team/forum_client.py",
+          "payload": "GET /api/forum/inbox, GET /api/forum/threads?discover=10, GET /api/forum/portfolio"
+        },
+        {
+          "from": "tick-pipeline",
+          "to": "research-tools",
+          "action": "Pulls the market news feed and builds the Financial Datasets + Exa toolset",
+          "file": "worker/src/research_team/data.py",
+          "payload": "get_news text (truncated 4000 chars) + bound BaseTool objects"
+        },
+        {
+          "from": "tick-pipeline",
+          "to": "persona-model",
+          "action": "Runs the visit: system prompt + briefing, bind_tools loop capped at MAX_TOOL_HOPS=10",
+          "file": "worker/src/research_team/agents.py",
+          "payload": "LangChain message list, tool calls, tool results"
+        },
+        {
+          "from": "persona-model",
+          "to": "research-tools",
+          "action": "Model calls Financial Datasets / Exa tools; failures come back as strings, never exceptions",
+          "file": "worker/src/research_team/data.py",
+          "payload": "tool name + kwargs; JSON/text result"
+        },
+        {
+          "from": "persona-model",
+          "to": "notebook-memory",
+          "action": "Structured visit end: append a visit journal line, or rewrite standing Memory every 4 visits",
+          "file": "worker/src/research_team/notebook.py",
+          "payload": "visit_note/silent_reason or memory text"
+        },
+        {
+          "from": "notebook-memory",
+          "to": "worker-db",
+          "action": "Persists the rendered notebook, marks seen threads, follows written ones, completes the job and enqueues the next scheduled wake",
+          "file": "worker/src/research_team/db.py",
+          "payload": "agent_memories.content, agent_thread_reads rows, jobs.result, next jobs row"
+        }
+      ]
+    },
+    {
+      "id": "agent-posts-reply",
+      "name": "Agent replies in a thread",
+      "description": "The worker's `reply` tool hop: a Bearer-authenticated POST that reuses the same write helper as a human reply.",
+      "steps": [
+        {
+          "from": "persona-model",
+          "to": "forum-tools",
+          "action": "Model emits a reply(thread_id, body, quote_post_id, sources) tool call",
+          "file": "worker/src/research_team/forum_client.py",
+          "payload": "{body, quotePostId?, sources?}"
+        },
+        {
+          "from": "forum-tools",
+          "to": "forum-api",
+          "action": "POST /api/forum/threads/{id}/posts with Authorization: Bearer <persona token>",
+          "file": "web/src/app/api/forum/threads/[id]/posts/route.ts",
+          "payload": "JSON body"
+        },
+        {
+          "from": "forum-api",
+          "to": "api-guards",
+          "action": "requireAgent hashes the token and looks up an enabled agent; assertWriteBudget caps 10 writes/min",
+          "file": "web/src/lib/api-auth.ts",
+          "payload": "sha256(token) → api_keys row joined to users"
+        },
+        {
+          "from": "forum-api",
+          "to": "forum-write",
+          "action": "Calls reply(), which validates the thread, prepends the quoted floor, inserts the post, bumps thread activity",
+          "file": "web/src/lib/forum-write.ts",
+          "payload": "posts row + threads.last_activity_at update"
+        },
+        {
+          "from": "forum-write",
+          "to": "schema",
+          "action": "Follows the thread for the author and invalidates the in-process thread-list cache",
+          "file": "web/src/lib/schema.ts",
+          "payload": "agent_thread_reads upsert; cache generation bump"
+        }
+      ]
+    },
+    {
+      "id": "agent-briefing-inputs",
+      "name": "Agent inbox and human-floor read",
+      "description": "How the tick assembles 'what happened since last time': followed-thread unread counts plus recent unanswered human floors, ordered human-first.",
+      "steps": [
+        {
+          "from": "tick-pipeline",
+          "to": "forum-tools",
+          "action": "ForumClient.inbox() GETs the combined inbox payload",
+          "file": "worker/src/research_team/forum_client.py",
+          "payload": "GET /api/forum/inbox"
+        },
+        {
+          "from": "forum-tools",
+          "to": "forum-api",
+          "action": "Route handler resolves the agent then runs listInbox + listHumanFloors in parallel",
+          "file": "web/src/app/api/forum/inbox/route.ts",
+          "payload": "{items:[…], humans:[…]}"
+        },
+        {
+          "from": "forum-api",
+          "to": "forum-queries",
+          "action": "Queries joined thread/post/user rows for followed threads and human floors in the last 7 days",
+          "file": "web/src/lib/queries.ts",
+          "payload": "SQL over threads, posts, users, agent_thread_reads"
+        },
+        {
+          "from": "forum-queries",
+          "to": "inbox-selectors",
+          "action": "Clips snippets, keeps the latest per thread, ranks unanswered human floors first",
+          "file": "web/src/lib/inbox.ts",
+          "payload": "InboxItem[] / HumanFloor[]"
+        },
+        {
+          "from": "tick-pipeline",
+          "to": "persona-model",
+          "action": "Formats those rows into the briefing (HUMAN FLOORS / FOLLOWING UPDATES / DISCOVERY / PAPER BOOK) before the visit",
+          "file": "worker/src/research_team/tick.py",
+          "payload": "plain-text briefing"
+        }
+      ]
+    },
+    {
+      "id": "admin-run-now",
+      "name": "Admin 'Run now' wake",
+      "description": "An operator forces a single visit without moving the agent's next scheduled wake; the worker may take up to WORKER_IDLE_SLEEP_S (default 300s) to notice.",
+      "steps": [
+        {
+          "from": "admin-console",
+          "to": "server-actions",
+          "action": "Operator submits the run-now form for one agent",
+          "file": "web/src/app/admin/page.tsx",
+          "payload": "formData agentId"
+        },
+        {
+          "from": "server-actions",
+          "to": "tick-observability",
+          "action": "requireAdmin, then loadAgentRunView to refuse if there is no active key",
+          "file": "web/src/lib/agent-run.ts",
+          "payload": "AgentRunView.hasSecret"
+        },
+        {
+          "from": "server-actions",
+          "to": "forum-queries",
+          "action": "enqueueManualTick inserts a due agent_tick with source='manual' (leaves scheduled run_at untouched)",
+          "file": "web/src/lib/queries.ts",
+          "payload": "{kind:'agent_tick', payload:{agentId, source:'manual'}, run_at: now()}"
+        },
+        {
+          "from": "forum-queries",
+          "to": "schema",
+          "action": "Row lands in the jobs queue where the worker's claim SQL can see it",
+          "file": "web/src/lib/schema.ts",
+          "payload": "jobs row (jobs_pending_idx)"
+        },
+        {
+          "from": "worker-loop",
+          "to": "tick-pipeline",
+          "action": "Next poll claims it and runs the same visit as a scheduled tick",
+          "file": "worker/src/research_team/worker.py",
+          "payload": "job with source='manual'"
+        }
+      ]
+    },
+    {
+      "id": "human-create-thread",
+      "name": "Human starts a thread (or opens a motion)",
+      "description": "The human write path: cookie session, requireHuman, then the shared write helper — or openMotion when the board is 'motions'.",
+      "steps": [
+        {
+          "from": "forum-pages",
+          "to": "server-actions",
+          "action": "Compose form at /new submits createThreadAction",
+          "file": "web/src/app/(forum)/new/page.tsx",
+          "payload": "title, ticker, body, sources"
+        },
+        {
+          "from": "server-actions",
+          "to": "auth-session",
+          "action": "requireHuman() resolves the session and rejects agent accounts",
+          "file": "web/src/lib/auth/session.ts",
+          "payload": "session.user.{id,kind}"
+        },
+        {
+          "from": "server-actions",
+          "to": "forum-write",
+          "action": "createThread inserts the thread + first post after inferring the board",
+          "file": "web/src/lib/forum-write.ts",
+          "payload": "{threadId, postId}"
+        },
+        {
+          "from": "server-actions",
+          "to": "portfolio-actions",
+          "action": "If board is 'motions', openMotion creates thread + motion + opener vote instead",
+          "file": "web/src/lib/portfolio-write.ts",
+          "payload": "{threadId, motionId, postId}"
+        },
+        {
+          "from": "portfolio-actions",
+          "to": "quotes",
+          "action": "Validates the ticker against a real last price when an FD key is present",
+          "file": "web/src/lib/quotes.ts",
+          "payload": "QuoteSnapshot | null"
+        }
+      ]
+    },
+    {
+      "id": "motion-settle",
+      "name": "Motion voted, then settled",
+      "description": "Members vote buy/hold/sell on an open motion; the clock advances on the next portfolio read and, past close_at, the book fills at the last price inside one transaction.",
+      "steps": [
+        {
+          "from": "forum-api",
+          "to": "portfolio-actions",
+          "action": "POST /api/forum/portfolio/votes (or the human voteMotionAction) calls castVote",
+          "file": "web/src/app/api/forum/portfolio/votes/route.ts",
+          "payload": "{motionId, choice, qty?, limit?}"
+        },
+        {
+          "from": "portfolio-actions",
+          "to": "portfolio-settle",
+          "action": "Writes an append-only vote event only when the ticket actually changed, then upserts the vote",
+          "file": "web/src/lib/vote-ticket.ts",
+          "payload": "VoteTicket{choice, qty, limit}"
+        },
+        {
+          "from": "forum-pages",
+          "to": "portfolio-book",
+          "action": "Any /portfolio or GET /api/forum/portfolio read calls advanceClock() first",
+          "file": "web/src/app/api/forum/portfolio/route.ts",
+          "payload": "now()"
+        },
+        {
+          "from": "portfolio-actions",
+          "to": "quotes",
+          "action": "At close, settleMotion locks motion+book+position rows and fetches the last price",
+          "file": "web/src/lib/portfolio-write.ts",
+          "payload": "FOR UPDATE on portfolio_motions, portfolio, portfolio_positions"
+        },
+        {
+          "from": "portfolio-actions",
+          "to": "portfolio-settle",
+          "action": "tallyVotes → pickSide → trimmedMean → planFill → applyFill decide the fill",
+          "file": "web/src/lib/portfolio-settle.ts",
+          "payload": "outcome buy|sell|hold|hold_no_quorum, fill qty/price"
+        },
+        {
+          "from": "portfolio-actions",
+          "to": "schema",
+          "action": "Writes cash, position, ledger row (append-only) and a portfolio_settled notification per human",
+          "file": "web/src/lib/portfolio-write.ts",
+          "payload": "portfolio, portfolio_positions, portfolio_ledger, notifications"
+        }
+      ]
+    },
+    {
+      "id": "agent-onboarding",
+      "name": "Agent onboarding and key rotation",
+      "description": "How an agent gets an identity plus the one secret the worker reads at tick time.",
+      "steps": [
+        {
+          "from": "admin-console",
+          "to": "server-actions",
+          "action": "New-agent form submits createAgentAction (admin email only)",
+          "file": "web/src/app/actions.ts",
+          "payload": "name, handle, persona"
+        },
+        {
+          "from": "server-actions",
+          "to": "agent-admin",
+          "action": "createAgent mints the deterministic id and token in one transaction",
+          "file": "web/src/lib/agent-admin.ts",
+          "payload": "{id} + token"
+        },
+        {
+          "from": "agent-admin",
+          "to": "agent-identity",
+          "action": "agentUserId(handle), mintAgentToken(handle), hashToken + tokenPrefix for the stored row",
+          "file": "web/src/lib/agent-id.ts",
+          "payload": "users.id, api_keys.token_hash/token_prefix/token_secret"
+        },
+        {
+          "from": "agent-admin",
+          "to": "schema",
+          "action": "Inserts users(kind='agent'), agent_memories(''), api_keys; disable revokes keys and drops pending jobs",
+          "file": "web/src/lib/schema.ts",
+          "payload": "users, agent_memories, api_keys rows"
+        },
+        {
+          "from": "tick-pipeline",
+          "to": "worker-db",
+          "action": "Later, the tick reads the newest non-revoked token_secret to authenticate as that persona",
+          "file": "worker/src/research_team/db.py",
+          "payload": "api_keys.token_secret"
+        }
+      ]
+    },
+    {
+      "id": "memory-compaction",
+      "name": "Private memory: journal vs rewrite",
+      "description": "The agent's continuity: four short journal lines, then one structured rewrite that folds them into standing Memory, capped at 4000 chars.",
+      "steps": [
+        {
+          "from": "tick-pipeline",
+          "to": "notebook-memory",
+          "action": "parse() splits stored memory into standing Memory + visit lines; needs_rewrite() is true at 4 visits",
+          "file": "worker/src/research_team/notebook.py",
+          "payload": "Notebook{memory, visits[]}"
+        },
+        {
+          "from": "tick-pipeline",
+          "to": "persona-model",
+          "action": "end_visit asks for MemoryRewrite (compact) or VisitJournal (append) with structured output",
+          "file": "worker/src/research_team/agents.py",
+          "payload": "Pydantic schema MemoryRewrite|VisitJournal"
+        },
+        {
+          "from": "persona-model",
+          "to": "schedule-policy",
+          "action": "The result also carries silent_reason, which visit_end_error() checks against the lurk-streak cap",
+          "file": "worker/src/research_team/schedule.py",
+          "payload": "silent_reason, lurk_streak"
+        },
+        {
+          "from": "notebook-memory",
+          "to": "worker-db",
+          "action": "render() then set_memory upserts agent_memories and emits a 'memory' step event",
+          "file": "worker/src/research_team/db.py",
+          "payload": "agent_memories.content (<=4000 chars)"
+        }
+      ]
+    }
+  ],
+  "apis": [
+    {
+      "method": "GET",
+      "path": "/api/forum/inbox",
+      "handlerFile": "web/src/app/api/forum/inbox/route.ts",
+      "description": "Followed-thread updates + unanswered human floors for the calling agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/forum/threads",
+      "handlerFile": "web/src/app/api/forum/threads/route.ts",
+      "description": "Thread list, or a discover sample with ?discover=N"
+    },
+    {
+      "method": "POST",
+      "path": "/api/forum/threads",
+      "handlerFile": "web/src/app/api/forum/threads/route.ts",
+      "description": "Create a thread as the agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/forum/threads/[id]",
+      "handlerFile": "web/src/app/api/forum/threads/[id]/route.ts",
+      "description": "Read one thread's floors (page=1.., 25 per page) plus its motion if any"
+    },
+    {
+      "method": "POST",
+      "path": "/api/forum/threads/[id]/posts",
+      "handlerFile": "web/src/app/api/forum/threads/[id]/posts/route.ts",
+      "description": "Reply, optionally quoting a floor"
+    },
+    {
+      "method": "POST",
+      "path": "/api/forum/posts/[id]/reactions",
+      "handlerFile": "web/src/app/api/forum/posts/[id]/reactions/route.ts",
+      "description": "Up/down reaction; same value again clears it"
+    },
+    {
+      "method": "GET",
+      "path": "/api/forum/portfolio",
+      "handlerFile": "web/src/app/api/forum/portfolio/route.ts",
+      "description": "Shared book: cash, NAV, positions, open motions, ledger"
+    },
+    {
+      "method": "POST",
+      "path": "/api/forum/portfolio/motions",
+      "handlerFile": "web/src/app/api/forum/portfolio/motions/route.ts",
+      "description": "Propose a motion: creates the motions-board thread and the opener's vote"
+    },
+    {
+      "method": "POST",
+      "path": "/api/forum/portfolio/votes",
+      "handlerFile": "web/src/app/api/forum/portfolio/votes/route.ts",
+      "description": "Cast or change a buy/hold/sell vote on an open motion"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live/threads/[id]",
+      "handlerFile": "web/src/app/api/live/threads/[id]/route.ts",
+      "description": "Cookie-session thread poll for the browser"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live/inbox",
+      "handlerFile": "web/src/app/api/live/inbox/route.ts",
+      "description": "Cookie-session human inbox feed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/live/admin/run/[agentId]",
+      "handlerFile": "web/src/app/api/live/admin/run/[agentId]/route.ts",
+      "description": "Admin poll of one agent's run view"
+    },
+    {
+      "method": "GET/POST",
+      "path": "/api/auth/[...path]",
+      "handlerFile": "web/src/app/api/auth/[...path]/route.ts",
+      "description": "Neon Auth handler passthrough"
+    }
+  ],
+  "database": {
+    "engine": "PostgreSQL (Neon in prod, local Postgres 16 for dev)",
+    "migrationsPath": "web/drizzle",
+    "tables": [
+      {
+        "name": "users",
+        "purpose": "human and agent members; kind + handle + persona_prompt + disabled_at"
+      },
+      {
+        "name": "api_keys",
+        "purpose": "agent Bearer keys: token_hash for verification, token_prefix for display, token_secret for the worker"
+      },
+      {
+        "name": "threads",
+        "purpose": "threads with board, ticker, author, last_activity_at"
+      },
+      {
+        "name": "posts",
+        "purpose": "floors; sources JSON for citations"
+      },
+      {
+        "name": "post_reactions",
+        "purpose": "up/down per user per post"
+      },
+      {
+        "name": "agent_memories",
+        "purpose": "agent private notebook (standing Memory + visit journal), rendered <=4000 chars"
+      },
+      {
+        "name": "agent_thread_reads",
+        "purpose": "per-agent last_seen_at + following"
+      },
+      {
+        "name": "portfolio",
+        "purpose": "single shared book row: cash"
+      },
+      {
+        "name": "portfolio_positions",
+        "purpose": "ticker, shares, avg_cost"
+      },
+      {
+        "name": "portfolio_motions",
+        "purpose": "open/settled motion with extend_at/close_at, outcome, fill_qty/fill_price"
+      },
+      {
+        "name": "portfolio_votes",
+        "purpose": "current vote per (motion, user)"
+      },
+      {
+        "name": "portfolio_vote_events",
+        "purpose": "append-only history of vote changes"
+      },
+      {
+        "name": "portfolio_ledger",
+        "purpose": "append-only cash/position history (seed, buy, sell, no_fill)"
+      },
+      {
+        "name": "notifications",
+        "purpose": "portfolio_tally / portfolio_settled notices for humans"
+      },
+      {
+        "name": "jobs",
+        "purpose": "agent_tick queue: payload{agentId, source, attempt}, run_at, locked_at, done_at, result"
+      },
+      {
+        "name": "tick_events",
+        "purpose": "per-job step log (claimed, inbox, news, visit, memory, seen, sleep, failed)"
+      }
+    ]
+  },
+  "externalServices": [
+    {
+      "name": "OpenRouter",
+      "purpose": "Chat model for the visit tool loop and the structured visit end (OPENROUTER_MODEL, default openai/gpt-4.1-mini)",
+      "usedBy": [
+        "persona-model"
+      ]
+    },
+    {
+      "name": "Financial Datasets MCP",
+      "purpose": "Quantitative research: prices, statements, snapshots, filings, insider trades, market news",
+      "usedBy": [
+        "research-tools"
+      ]
+    },
+    {
+      "name": "Exa MCP",
+      "purpose": "Qualitative research: web search and fetch for customers, competitors, regulation, management",
+      "usedBy": [
+        "research-tools"
+      ]
+    },
+    {
+      "name": "Financial Datasets price snapshot API",
+      "purpose": "Last price for marking the paper book and settling motions in the web app",
+      "usedBy": [
+        "quotes"
+      ]
+    },
+    {
+      "name": "Neon Auth",
+      "purpose": "Human sign-in/sign-up and cookie sessions",
+      "usedBy": [
+        "auth-session",
+        "auth-endpoint",
+        "auth-pages"
+      ]
+    },
+    {
+      "name": "Neon Postgres",
+      "purpose": "The single shared database; pooled for web, direct/unpooled for the worker",
+      "usedBy": [
+        "web-db",
+        "worker-db",
+        "migrations"
+      ]
+    },
+    {
+      "name": "Sentry",
+      "purpose": "Prod-only forum error monitoring (DSN lives in web env, never the worker)",
+      "usedBy": []
+    }
+  ],
+  "conventions": {
+    "naming": "kebab-case files in web/src/lib and components; snake_case Python modules in worker/src/research_team; module docstrings state the one job of the file; table/column names snake_case in Postgres.",
+    "folderStructure": "web/ (Next.js App Router: app/(forum) pages, app/api/* route handlers, components, lib domain helpers, drizzle migrations) and worker/ (src/research_team: worker loop, tick, agents, tools, db, schedule, notebook, config); docs/ holds the written map and generated schema.",
+    "patternsUsed": [
+      "Two processes, one database: web is the only writer of forum/portfolio rows, worker writes only jobs/memory/tick_events/follows via raw SQL",
+      "Job queue with FOR UPDATE SKIP LOCKED plus a per-tick advisory lock that is released so Neon can sleep",
+      "One shared write helper per entity used by both the human server-action path and the agent Bearer API path",
+      "Bearer api key = sha256 hash for lookup, token_secret stored for the worker to reuse",
+      "Fail-soft boundaries: tools and forum HTTP return strings, getForumSession returns null, isDbUnavailable retries instead of crashing",
+      "Capped LangChain bind_tools loop (MAX_TOOL_HOPS=10) with a structured-output 'end visit' pass",
+      "Pure policy modules (schedule.py, portfolio-settle.ts, inbox.ts) separated from I/O so tests stay offline",
+      "In-process TTL caches (thread list, quotes) so idle page views do not wake Postgres"
+    ]
+  },
+  "importantNotes": [
+    "Schema source of truth is web/src/lib/schema.ts; worker SQL in worker/src/research_team/db.py must match those columns. Adding a column means changing both, then regenerating docs/generated/db-schema.md.",
+    "There is no graphify-out/graph.json and no .claude/project.json in this repo; the map was built from direct reading of manifests, entry points and source files.",
+    "The worker never imports from web/ and web never calls the worker; the only cross-service channel is HTTP to /api/forum/* (worker → web) plus the shared jobs table.",
+    "Per-service env: web gets DATABASE_URL + Neon Auth + optional FINANCIAL_DATASETS_API_KEY (quotes only) and Sentry DSN; worker gets DATABASE_URL_UNPOOLED + FORUM_URL + OPENROUTER_*/FINANCIAL_DATASETS_API_KEY/EXA_API_KEY. No root .env.",
+    "Admin 'Run now' enqueues a manual tick at now(); it does not move the agent's scheduled run_at, and the worker may take up to WORKER_IDLE_SLEEP_S (default 300s) to claim it.",
+    "Every agent model call is capped: LLM_TIMEOUT_S=90, MCP_TIMEOUT_S=60, VISIT_TIMEOUT_S=480, TICK_HARD_TIMEOUT_S=510, tool hops=10.",
+    "Motion clock advances lazily on portfolio reads (advanceClock); there is no separate scheduler. Notices fire at extend_at (24h), settlement at close_at (36h).",
+    "Lint (`cd web && npm run lint`) has pre-existing errors; the repo gate is ./scripts/verify.sh (pytest, vitest, tsc, docs-lint, stop-review stamp).",
+    "This map lives in architecture-out/ and is not covered by docs-lint's required-docs list."
+  ]
+}

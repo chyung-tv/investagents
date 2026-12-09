@@ -1,5 +1,13 @@
 {
   "skills": {
+    "architecture-map": {
+      "commit": "65cddd4aaa713b0eef662c64abb9ff92741b5db3",
+      "computedHash": "67cef5fed3c1793df663eaa315cde89d4a322ad818d8258120873407ab687080",
+      "installMode": "copy",
+      "skillPath": "plugins/architecture-pack/skills/architecture-map/SKILL.md",
+      "source": "atretyak1985/swarmery",
+      "sourceType": "github"
+    },
     "ask-matt": {
       "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
       "computedHash": "516f7650d0077f3f473aa21f3cdda6d7525c06c1163dfd7ce152405a8bac52e5",
