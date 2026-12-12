@@ -5,6 +5,7 @@ import {
   inferBoard,
   listHref,
   newThreadHref,
+  threadIndexHref,
   parseBoard,
   parseOrder,
   parseSources,
@@ -68,6 +69,11 @@ test("listHref omits default latest and all-boards", () => {
   expect(listHref("equities", "latest")).toBe("/?board=equities");
   expect(listHref(null, "hot")).toBe("/?order=hot");
   expect(listHref("macro", "hot")).toBe("/?board=macro&order=hot");
+});
+
+test("threadIndexHref opens the list pane", () => {
+  expect(threadIndexHref(null, "latest")).toBe("/?threads=1");
+  expect(threadIndexHref("equities", "hot")).toBe("/?board=equities&order=hot&threads=1");
 });
 
 test("threadHref keeps board filter and skips page 1", () => {

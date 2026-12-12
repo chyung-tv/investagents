@@ -14,5 +14,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // One shared paper book. Parallel files settle each other's due motions
+    // without the quote stub and record no fill.
+    fileParallelism: false,
   },
 });
