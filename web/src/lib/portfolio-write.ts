@@ -33,6 +33,7 @@ import {
   portfolioPositions,
   portfolioVoteEvents,
   portfolioVotes,
+  threads,
   users,
 } from "./schema";
 
@@ -384,17 +385,30 @@ async function settleMotion(motionId: string, now: Date): Promise<void> {
   });
 }
 
+const PARTICIPANT_REFUSED = "Only an enabled participant can open or vote.";
+
+function isEnabledParticipant(
+  user: { kind: string; disabledAt: Date | null } | undefined,
+): boolean {
+  return user?.kind === "human" || (user?.kind === "agent" && user.disabledAt == null);
+}
+
 async function assertEnabledParticipant(userId: string): Promise<void> {
   const [user] = await db
     .select({ kind: users.kind, disabledAt: users.disabledAt })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
-  const enabled =
-    user?.kind === "human" || (user?.kind === "agent" && user.disabledAt == null);
-  if (!enabled) {
-    throw new Error("Only an enabled participant can open or vote.");
-  }
+  if (!isEnabledParticipant(user)) throw new Error(PARTICIPANT_REFUSED);
+}
+
+async function lockEnabledParticipant(tx: Tx, userId: string): Promise<void> {
+  const [user] = await tx
+    .select({ kind: users.kind, disabledAt: users.disabledAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .for("update");
+  if (!isEnabledParticipant(user)) throw new Error(PARTICIPANT_REFUSED);
 }
 
 export async function openMotion(input: {
@@ -449,6 +463,7 @@ export async function openMotion(input: {
   const { extendAt, closeAt } = motionDeadlines(now);
   try {
     const motionId = await db.transaction(async (tx) => {
+      await lockEnabledParticipant(tx, input.userId);
       const [motion] = await tx
         .insert(portfolioMotions)
         .values({
@@ -473,6 +488,9 @@ export async function openMotion(input: {
     return { threadId: created.threadId, motionId, postId: created.postId };
   } catch (err) {
     const message = err instanceof Error ? err.message : "";
+    if (message === PARTICIPANT_REFUSED) {
+      await db.delete(threads).where(eq(threads.id, created.threadId));
+    }
     if (message.includes("portfolio_motions_open_ticker_idx")) {
       throw new Error("A motion for this ticker is already open.");
     }
@@ -507,6 +525,7 @@ export async function castVote(input: {
     if (motion.status !== "open" || shouldSettle(now, motion.closeAt, motion.status)) {
       throw new Error("This motion is closed.");
     }
+    await lockEnabledParticipant(tx, input.userId);
     if (input.choice === "sell") {
       const [held] = await tx
         .select({ shares: portfolioPositions.shares })

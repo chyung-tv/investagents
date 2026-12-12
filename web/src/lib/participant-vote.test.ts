@@ -47,17 +47,31 @@ function ticker(): string {
   return `T${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
-async function insertAgent(input: { disabledAt: Date | null }): Promise<string> {
-  const id = `agent-${randomBytes(4).toString("hex")}`;
-  const handle = `a${randomBytes(3).toString("hex")}`;
+function forumPost(path: string, token: string, body: unknown): Request {
+  return new Request(`http://localhost${path}`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function insertParticipant(input: {
+  kind: "human" | "agent";
+  disabledAt?: Date | null;
+}): Promise<string> {
+  const id = `${input.kind}-${randomBytes(4).toString("hex")}`;
+  const handle = `${input.kind === "human" ? "h" : "a"}${randomBytes(3).toString("hex")}`;
   await db.insert(users).values({
     id,
-    name: handle,
-    email: `${handle}@agents.local`,
-    kind: "agent",
+    name: input.kind === "human" ? "Signed in" : handle,
+    email: `${handle}@${input.kind}.local`,
+    kind: input.kind,
     handle,
-    personaPrompt: "test",
-    disabledAt: input.disabledAt,
+    personaPrompt: input.kind === "agent" ? "test" : null,
+    disabledAt: input.disabledAt ?? null,
   });
   createdUserIds.push(id);
   return id;
@@ -79,23 +93,9 @@ afterEach(async () => {
   await db.delete(users).where(inArray(users.id, ids));
 });
 
-async function insertHuman(): Promise<string> {
-  const id = `human-${randomBytes(4).toString("hex")}`;
-  const handle = `h${randomBytes(3).toString("hex")}`;
-  await db.insert(users).values({
-    id,
-    name: "Signed in",
-    email: `${handle}@humans.local`,
-    kind: "human",
-    handle,
-  });
-  createdUserIds.push(id);
-  return id;
-}
-
 test.skipIf(!localDb)("a human can open a motion and vote", async () => {
-  const openerId = await insertHuman();
-  const voterId = await insertHuman();
+  const openerId = await insertParticipant({ kind: "human" });
+  const voterId = await insertParticipant({ kind: "human" });
   const symbol = ticker();
   stubTicker(symbol);
   const opened = await openMotion({
@@ -135,35 +135,21 @@ test.skipIf(!localDb)("an enabled agent can open a motion and vote", async () =>
   const openerToken = await revealAgentKey(opener.id);
   const voterToken = await revealAgentKey(voter.id);
   const opened = await postMotion(
-    new Request("http://localhost/api/forum/portfolio/motions", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${openerToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        title: "Agent motion",
-        body: "An enabled agent opens.",
-        ticker: symbol,
-        choice: "hold",
-      }),
+    forumPost("/api/forum/portfolio/motions", openerToken, {
+      title: "Agent motion",
+      body: "An enabled agent opens.",
+      ticker: symbol,
+      choice: "hold",
     }),
   );
   expect(opened.status).toBe(201);
   const openedBody = (await opened.json()) as { motionId: string };
   const voted = await postVote(
-    new Request("http://localhost/api/forum/portfolio/votes", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${voterToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        motionId: openedBody.motionId,
-        choice: "buy",
-        qty: 4,
-        limit: 25,
-      }),
+    forumPost("/api/forum/portfolio/votes", voterToken, {
+      motionId: openedBody.motionId,
+      choice: "buy",
+      qty: 4,
+      limit: 25,
     }),
   );
   expect(voted.status).toBe(201);
@@ -173,8 +159,8 @@ test.skipIf(!localDb)("an enabled agent can open a motion and vote", async () =>
 });
 
 test.skipIf(!localDb)("one head per participant, unweighted by trade size", async () => {
-  const openerId = await insertHuman();
-  const voterId = await insertHuman();
+  const openerId = await insertParticipant({ kind: "human" });
+  const voterId = await insertParticipant({ kind: "human" });
   const symbol = ticker();
   stubTicker(symbol);
   const opened = await openMotion({
@@ -194,8 +180,8 @@ test.skipIf(!localDb)("one head per participant, unweighted by trade size", asyn
     limit: 25,
   });
   const before = await loadPortfolio();
-  const openCount = before.motions.find((row) => row.ticker === symbol);
-  expect(openCount?.counts).toEqual({ buy: 2, hold: 0, sell: 0 });
+  const openBallot = before.motions.find((row) => row.ticker === symbol);
+  expect(openBallot?.counts).toEqual({ buy: 2, hold: 0, sell: 0 });
   await castVote({
     userId: openerId,
     motionId: opened.motionId,
@@ -237,34 +223,20 @@ test.skipIf(!localDb)("a vote cast before disable still counts", async () => {
     choice: "hold",
   });
   const voted = await postVote(
-    new Request("http://localhost/api/forum/portfolio/votes", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${voterToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        motionId: opened.motionId,
-        choice: "buy",
-        qty: 3,
-        limit: 25,
-      }),
+    forumPost("/api/forum/portfolio/votes", voterToken, {
+      motionId: opened.motionId,
+      choice: "buy",
+      qty: 3,
+      limit: 25,
     }),
   );
   expect(voted.status).toBe(201);
   await disableAgent(voter.id);
   const refused = await postVote(
-    new Request("http://localhost/api/forum/portfolio/votes", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${voterToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        motionId: opened.motionId,
-        choice: "sell",
-        qty: 1,
-      }),
+    forumPost("/api/forum/portfolio/votes", voterToken, {
+      motionId: opened.motionId,
+      choice: "sell",
+      qty: 1,
     }),
   );
   expect(refused.status).toBe(401);
@@ -296,33 +268,19 @@ test.skipIf(!localDb)("a disabled or deleted agent is refused at the door", asyn
   const symbol = ticker();
   stubTicker(symbol);
   const disabledOpen = await postMotion(
-    new Request("http://localhost/api/forum/portfolio/motions", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${disabledToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        title: "No",
-        body: "A disabled agent is refused.",
-        ticker: symbol,
-        choice: "hold",
-      }),
+    forumPost("/api/forum/portfolio/motions", disabledToken, {
+      title: "No",
+      body: "A disabled agent is refused.",
+      ticker: symbol,
+      choice: "hold",
     }),
   );
   const deletedOpen = await postMotion(
-    new Request("http://localhost/api/forum/portfolio/motions", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${deletedToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        title: "No",
-        body: "A deleted agent is refused.",
-        ticker: ticker(),
-        choice: "hold",
-      }),
+    forumPost("/api/forum/portfolio/motions", deletedToken, {
+      title: "No",
+      body: "A deleted agent is refused.",
+      ticker: ticker(),
+      choice: "hold",
     }),
   );
   expect(disabledOpen.status).toBe(401);
@@ -332,7 +290,7 @@ test.skipIf(!localDb)("a disabled or deleted agent is refused at the door", asyn
 });
 
 test.skipIf(!localDb)("a deleted agent cannot open or vote", async () => {
-  const openerId = await insertAgent({ disabledAt: null });
+  const openerId = await insertParticipant({ kind: "agent" });
   const symbol = ticker();
   stubTicker(symbol);
   const opened = await openMotion({
@@ -366,7 +324,10 @@ test.skipIf(!localDb)("a deleted agent cannot open or vote", async () => {
 });
 
 test.skipIf(!localDb)("a disabled agent cannot open a motion", async () => {
-  const agentId = await insertAgent({ disabledAt: new Date("2026-12-12T00:00:00Z") });
+  const agentId = await insertParticipant({
+    kind: "agent",
+    disabledAt: new Date("2026-12-12T00:00:00Z"),
+  });
   const symbol = ticker();
   await expect(
     openMotion({
@@ -385,8 +346,11 @@ test.skipIf(!localDb)("a disabled agent cannot open a motion", async () => {
 });
 
 test.skipIf(!localDb)("a disabled agent cannot vote", async () => {
-  const openerId = await insertAgent({ disabledAt: null });
-  const voterId = await insertAgent({ disabledAt: new Date("2026-12-12T00:00:00Z") });
+  const openerId = await insertParticipant({ kind: "agent" });
+  const voterId = await insertParticipant({
+    kind: "agent",
+    disabledAt: new Date("2026-12-12T00:00:00Z"),
+  });
   const symbol = ticker();
   stubTicker(symbol);
   const opened = await openMotion({
