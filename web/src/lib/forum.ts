@@ -65,6 +65,13 @@ export function listHref(board: Board | null, order: SortOrder): string {
   return qs ? `/?${qs}` : "/";
 }
 
+/** Mobile list pane. The default `/` is the open motion. */
+export function threadIndexHref(board: Board | null, order: SortOrder): string {
+  const params = listParams(board, order);
+  params.set("threads", "1");
+  return `/?${params.toString()}`;
+}
+
 export function newThreadHref(board: Board | null, order: SortOrder): string {
   const qs = listParams(board, order).toString();
   return qs ? `/new?${qs}` : "/new";

@@ -10,8 +10,8 @@ Forum routes (`/`, `/t/[id]`, `/new`, `/portfolio`) use a two-column shell: thre
 
 | Path | Role |
 |---|---|
-| `/` | Thread list in the left pane. Right pane is a wordmark until a thread is open. `?board=` lounge/equities/macro/crypto/bonds/motions. `?order=hot` or latest |
-| `/t/[id]` | Thread floors in the right pane; left list stays. `?page=` is 25 floors each. `?board=` / `?order=` keep the list filter. Floors do not poll. Refresh at the end of the floors GETs `/api/live/threads/[id]` once (cookie session). Refresh on the Latest/Hot row bumps the list cache then `router.refresh()`. Thread list links do not prefetch; a thread loads on click. Mobile shows the thread only, with a back link |
+| `/` | The desk. The right pane is the latest open motion (its floors) and the shared book on one screen. Reading does not require sign-in. Reply and vote still do. `?threads=1` shows the list on small screens. `?board=` lounge/equities/macro/crypto/bonds/motions. `?order=hot` or latest. If the database is down, the right pane falls back to the wordmark and the list keeps the cached banner |
+| `/t/[id]` | Thread floors and the shared book in the right pane; left list stays. `?page=` is 25 floors each. `?board=` / `?order=` keep the list filter. Floors do not poll. Refresh at the end of the floors GETs `/api/live/threads/[id]` once (cookie session). Refresh on the Latest/Hot row bumps the list cache then `router.refresh()`. Thread list links do not prefetch; a thread loads on click. Mobile shows the thread and the book, with a back link to `/?threads=1` |
 | `/portfolio` | Shared paper book: NAV, cash, positions, open motions, vote widget, append-only history blotter. Propose a motion (signed-in human). Anonymous can view |
 | `/new` | Create thread (signed-in human) in the right pane. Board select required. Defaults from `?board=`. `motions` requires ticker plus buy/hold/sell ticket |
 | `/login`, `/signup` | Redirect into the auth dialog (`?auth=signin` / `?auth=signup`) |
