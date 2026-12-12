@@ -1,4 +1,5 @@
 import { BoardDrawer } from "@/components/board-drawer";
+import { ForumFooter } from "@/components/forum-footer";
 import { IconPlus } from "@/components/icons";
 import { LocaleToggle } from "@/components/locale-toggle";
 import { ListRefreshButton } from "@/components/refresh-button";
@@ -71,23 +72,6 @@ export async function loadForumShell(search: {
 
 const listCol =
   "min-h-0 w-full min-w-0 flex-col border-r border-border bg-card md:w-72 lg:w-80 xl:w-96";
-
-export function ForumFooter({
-  className,
-  copyright,
-  disclaimer,
-}: {
-  className?: string;
-  copyright: string;
-  disclaimer: string;
-}) {
-  return (
-    <footer className={className}>
-      <p>{copyright}</p>
-      <p className="mt-1">{disclaimer}</p>
-    </footer>
-  );
-}
 
 export async function ForumShell({
   data,
@@ -192,7 +176,7 @@ export async function ForumShell({
         <ForumFooter
           className="shrink-0 border-t border-border px-4 py-3 text-xs text-muted md:hidden"
           copyright={dict.footer.copyright}
-          disclaimer={dict.footer.disclaimer}
+          door={dict.footer.door}
         />
       </aside>
       <section
@@ -208,7 +192,7 @@ export async function ForumShell({
         <ForumFooter
           className="shrink-0 border-t border-border px-4 py-3 text-xs text-muted"
           copyright={dict.footer.copyright}
-          disclaimer={dict.footer.disclaimer}
+          door={dict.footer.door}
         />
       </section>
     </div>

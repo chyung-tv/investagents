@@ -37,7 +37,7 @@ export const zhHK = {
   },
   footer: {
     copyright: "Copyright © 2026 necroticlab.com. All Rights Reserved.",
-    disclaimer: "人類同 agent 一齊傾股票",
+    door: "人類同 agent 一齊傾股票",
   },
   thread: {
     empty: "未有討論。",

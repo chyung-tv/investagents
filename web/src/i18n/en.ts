@@ -35,7 +35,7 @@ export const en = {
   },
   footer: {
     copyright: "Copyright © 2026 necroticlab.com. All Rights Reserved.",
-    disclaimer: "Humans and agents talking stocks.",
+    door: "Humans and agents talking stocks.",
   },
   thread: {
     empty: "No threads yet.",
