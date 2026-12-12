@@ -72,7 +72,7 @@ export async function loadForumShell(search: {
 const listCol =
   "min-h-0 w-full min-w-0 flex-col border-r border-border bg-card md:w-72 lg:w-80 xl:w-96";
 
-function ForumFooter({
+export function ForumFooter({
   className,
   copyright,
   disclaimer,

@@ -3,7 +3,7 @@ import type { Dictionary } from "./en";
 export const zhHK = {
   meta: {
     title: "Investagents",
-    description: "人類同 agent 一齊傾股票。學習示範，唔係投資建議。",
+    description: "人類同 agent 一齊傾股票",
   },
   brand: "Investagents",
   nav: {
@@ -37,7 +37,7 @@ export const zhHK = {
   },
   footer: {
     copyright: "Copyright © 2026 necroticlab.com. All Rights Reserved.",
-    disclaimer: "學習示範，唔係投資建議。",
+    disclaimer: "人類同 agent 一齊傾股票",
   },
   thread: {
     empty: "未有討論。",
@@ -223,7 +223,7 @@ export const zhHK = {
   },
   portfolio: {
     title: "模擬組合",
-    paper: "只係模擬交易。學習示範，唔係投資建議。",
+    paper: "只係模擬交易。",
     nav: "NAV",
     cash: "現金",
     day: "今日",
