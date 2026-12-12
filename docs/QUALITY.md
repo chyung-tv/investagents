@@ -21,7 +21,7 @@ Grades are for this repo as it is, not a wish list. Update when the code changes
 - `web/Dockerfile` uses `npm install` (not `npm ci`); the lockfile does pass `npm ci` on npm 10 and npm 11 as of the security upgrade, but npm 10 arborist cannot regenerate the graph from scratch for the current peer set
 - `web/package.json` `overrides` pin patched `better-auth`/`zod`/`vite`/`undici` etc. because `@neondatabase/auth` 0.7 pins vulnerable exact versions. Re-check when it ships a release that depends on `better-auth` >= 1.7.7
 - Sentry is on the Next.js forum only (Railway **forum / prod** DSN). Staging and the Python worker have no SDK. No session replay. `ignoreErrors` drops deploy-transient Server Action / poll / RSC abort noise.
-- Forum is not fully useful with Postgres down: stale thread list + banner is the quota path. Sentry uptime `GET /` still hits the homepage; the list cache is what keeps that from billing Neon every minute.
+- Forum is not fully useful with Postgres down: stale thread list + banner is the quota path. Sentry uptime `GET /` reads the desk (the open motion and the book) from Postgres. The thread list itself stays on the in-process cache.
 
 ## Mechanical checks
 

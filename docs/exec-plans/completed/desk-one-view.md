@@ -19,4 +19,5 @@ The tape and the shared book sit on one screen. A visitor arrives on an open mot
 - Arrival is the open motion with the latest `openedAt`. A newer lounge thread is not the arrival.
 - Do not change the door line, who may vote, or the clock-fill rules.
 - Sign-in stays on reply and vote. The floors and the book render when `canPost` is false.
-- `/?threads=1` is the mobile list. The default `/` is the open motion plus the book. A thread page keeps the book beside its floors. Back on a small screen returns to the list.
+- `/?threads=1` is the mobile list. The default `/` is the open motion plus the book. A thread page uses the same desk, so the book stays beside the floors. Back on a small screen returns to the list.
+- The book beside the tape is the same panel as `/portfolio`: last price, day change, cost, market value, weight, and the blotter. `/` reads that book from Postgres even when the thread list is cached.
