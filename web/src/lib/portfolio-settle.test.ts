@@ -47,6 +47,10 @@ test("pickSide 40% unique leader", () => {
     side: "buy",
     outcome: "buy",
   });
+  expect(pickSide({ buy: 5, hold: 4, sell: 4 })).toEqual({
+    side: "hold",
+    outcome: "hold",
+  });
 });
 
 test("pickSide three-way split holds", () => {

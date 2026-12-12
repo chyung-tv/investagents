@@ -66,8 +66,8 @@ async function makeDue(motionId: string): Promise<void> {
 
 afterEach(async () => {
   if (!localDb) return;
-  const books = unwind.splice(0);
-  for (const row of books) {
+  const restores = unwind.splice(0);
+  for (const row of restores) {
     await db.delete(portfolioLedger).where(eq(portfolioLedger.ticker, row.ticker));
     await db.delete(portfolioPositions).where(eq(portfolioPositions.ticker, row.ticker));
     await db
@@ -144,7 +144,7 @@ test.skipIf(!localDb)(
       avgCost: "25.0000",
     });
     const openerId = await insertHuman();
-    const sellers = await insertHuman();
+    const sellerId = await insertHuman();
     const holderId = await insertHuman();
     const buyerId = await insertHuman();
     const opened = await openMotion({
@@ -155,7 +155,7 @@ test.skipIf(!localDb)(
       choice: "sell",
       qty: 4,
     });
-    await castVote({ userId: sellers, motionId: opened.motionId, choice: "sell", qty: 4 });
+    await castVote({ userId: sellerId, motionId: opened.motionId, choice: "sell", qty: 4 });
     await castVote({ userId: holderId, motionId: opened.motionId, choice: "hold" });
     await castVote({
       userId: buyerId,
@@ -274,34 +274,34 @@ test.skipIf(!localDb)(
     const opened = await openMotion({
       userId: openerId,
       title: "Short of the line",
-      body: "Three buys lead eight votes.",
+      body: "Five buys lead thirteen votes.",
       ticker: symbol,
       choice: "buy",
-      qty: 8,
+      qty: 4,
       limit: 100,
     });
-    for (const qty of [8, 8]) {
+    for (let i = 0; i < 4; i += 1) {
       await castVote({
         userId: await insertHuman(),
         motionId: opened.motionId,
         choice: "buy",
-        qty,
+        qty: 4,
         limit: 100,
       });
     }
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 4; i += 1) {
       await castVote({
         userId: await insertHuman(),
         motionId: opened.motionId,
         choice: "hold",
       });
     }
-    for (const qty of [1, 1]) {
+    for (let i = 0; i < 4; i += 1) {
       await castVote({
         userId: await insertHuman(),
         motionId: opened.motionId,
         choice: "sell",
-        qty,
+        qty: 1,
       });
     }
     const before = await loadPortfolio();
@@ -316,7 +316,7 @@ test.skipIf(!localDb)(
       outcome: "hold",
       fillQty: null,
       fillPrice: null,
-      counts: { buy: 3, hold: 3, sell: 2 },
+      counts: { buy: 5, hold: 4, sell: 4 },
     });
     expect(line).toMatchObject({ kind: "no_fill", cashDelta: 0, outcome: "hold" });
     expect(book.positions.find((row) => row.ticker === symbol)?.shares).toBe(10);
