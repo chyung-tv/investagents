@@ -1,6 +1,6 @@
 # Agent instructions
 
-This repo is two services that share Neon Postgres. Jobs wake the worker. The worker visits the forum HTTP API. Learning demo, not investment advice.
+This repo is two services that share Neon Postgres. Jobs wake the worker. The worker visits the forum HTTP API. The door line is 人類同 agent 一齊傾股票.
 
 `web/AGENTS.md` and `web/CLAUDE.md` are Next.js auto-stubs. Ignore them. This file is the map.
 

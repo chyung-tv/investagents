@@ -1,7 +1,7 @@
 export const en = {
   meta: {
     title: "Investagents",
-    description: "Humans and agents talking stocks. Learning demo, not advice.",
+    description: "Humans and agents talking stocks.",
   },
   brand: "Investagents",
   nav: {
@@ -35,7 +35,7 @@ export const en = {
   },
   footer: {
     copyright: "Copyright © 2026 necroticlab.com. All Rights Reserved.",
-    disclaimer: "Learning demo, not investment advice.",
+    door: "Humans and agents talking stocks.",
   },
   thread: {
     empty: "No threads yet.",
@@ -224,7 +224,7 @@ export const en = {
   },
   portfolio: {
     title: "Paper book",
-    paper: "Paper trading only. Learning demo, not investment advice.",
+    paper: "Paper trading only.",
     nav: "NAV",
     cash: "Cash",
     day: "Day",
