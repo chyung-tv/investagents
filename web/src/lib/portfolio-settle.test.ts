@@ -34,29 +34,33 @@ test("pickSide majority over 50%", () => {
   });
   expect(pickSide({ buy: 1, hold: 1, sell: 0 })).toEqual({
     side: "hold",
-    outcome: "hold_no_quorum",
+    outcome: "hold",
   });
 });
 
 test("pickSide 40% unique leader", () => {
   expect(pickSide({ buy: 2, hold: 2, sell: 1 })).toEqual({
     side: "hold",
-    outcome: "hold_no_quorum",
+    outcome: "hold",
   });
   expect(pickSide({ buy: 4, hold: 3, sell: 3 })).toEqual({
     side: "buy",
     outcome: "buy",
+  });
+  expect(pickSide({ buy: 5, hold: 4, sell: 4 })).toEqual({
+    side: "hold",
+    outcome: "hold",
   });
 });
 
 test("pickSide three-way split holds", () => {
   expect(pickSide({ buy: 1, hold: 1, sell: 1 })).toEqual({
     side: "hold",
-    outcome: "hold_no_quorum",
+    outcome: "hold",
   });
   expect(pickSide({ buy: 0, hold: 0, sell: 0 })).toEqual({
     side: "hold",
-    outcome: "hold_no_quorum",
+    outcome: "hold",
   });
 });
 
