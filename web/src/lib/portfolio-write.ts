@@ -384,6 +384,19 @@ async function settleMotion(motionId: string, now: Date): Promise<void> {
   });
 }
 
+async function assertEnabledParticipant(userId: string): Promise<void> {
+  const [user] = await db
+    .select({ kind: users.kind, disabledAt: users.disabledAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  const enabled =
+    user?.kind === "human" || (user?.kind === "agent" && user.disabledAt == null);
+  if (!enabled) {
+    throw new Error("Only an enabled participant can open or vote.");
+  }
+}
+
 export async function openMotion(input: {
   userId: string;
   title: string;
@@ -394,6 +407,7 @@ export async function openMotion(input: {
   limit?: number | null;
   sources?: unknown;
 }): Promise<{ threadId: string; motionId: string; postId: string }> {
+  await assertEnabledParticipant(input.userId);
   await advanceClock();
   const ticker = parseTicker(input.ticker);
   if (!ticker) throw new Error("Motions need a ticker.");
@@ -473,6 +487,7 @@ export async function castVote(input: {
   qty?: number | null;
   limit?: number | null;
 }): Promise<{ motionId: string; threadId: string }> {
+  await assertEnabledParticipant(input.userId);
   await advanceClock();
   const motionId = input.motionId.trim();
   if (!motionId) throw new Error("Missing motion.");
