@@ -8,6 +8,23 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: forum
+          POSTGRES_PASSWORD: forum
+          POSTGRES_DB: neondb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U forum -d neondb"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://forum:forum@localhost:5432/neondb
+      DATABASE_URL_UNPOOLED: postgresql://forum:forum@localhost:5432/neondb
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,6 +38,9 @@ jobs:
         working-directory: worker
       - name: Install web
         run: npm install
+        working-directory: web
+      - name: Migrate
+        run: npm run db:migrate
         working-directory: web
       - name: Verify
         run: ./scripts/verify.sh
