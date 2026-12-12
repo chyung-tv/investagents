@@ -37,7 +37,7 @@ export function pickSide(counts: SideCounts): {
   outcome: MotionOutcome;
 } {
   const total = counts.buy + counts.hold + counts.sell;
-  if (total === 0) return { side: "hold", outcome: "hold_no_quorum" };
+  if (total === 0) return { side: "hold", outcome: "hold" };
   const entries: [VoteChoice, number][] = [
     ["buy", counts.buy],
     ["hold", counts.hold],
@@ -46,13 +46,13 @@ export function pickSide(counts: SideCounts): {
   entries.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const leader = entries[0];
   const runner = entries[1];
-  if (!leader || !runner) return { side: "hold", outcome: "hold_no_quorum" };
+  if (!leader || !runner) return { side: "hold", outcome: "hold" };
   const share = leader[1] / total;
   if (share > 0.5) return { side: leader[0], outcome: leader[0] };
   if (share >= 0.4 && leader[1] > runner[1]) {
     return { side: leader[0], outcome: leader[0] };
   }
-  return { side: "hold", outcome: "hold_no_quorum" };
+  return { side: "hold", outcome: "hold" };
 }
 
 export function tallyVotes(votes: VoteTicket[]): SideCounts {
